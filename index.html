@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>SRT Tidy · 字幕整理</title>
+<style>
+*{box-sizing:border-box}body{max-width:1180px;margin:auto;padding:4vw;background:#f5f4f0;color:#202e42;font:15px/1.6 system-ui}
+h1{letter-spacing:-1px;margin:0}header,nav,footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+nav{padding:18px;background:white;border-radius:14px;margin:22px 0}small{color:#136c60}
+input,select,button{max-width:100%;border:1px solid #bec7cf;background:white;padding:9px;border-radius:7px;color:inherit}
+button{cursor:pointer}#save{background:#124f4b;color:white;padding:12px 24px}button:disabled{opacity:.42}
+main{display:grid;grid-template-columns:1fr 1fr;gap:18px}textarea{width:100%;height:40vh;resize:vertical;border:1px solid #ccced2;border-radius:12px;padding:18px;font:14px/1.75 monospace;margin:7px 0;color:#1d3451}
+#output{background:#e6f1eb}#stats{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:700px){main{grid-template-columns:1fr}textarea{height:26vh}}
+</style>
+<header><h1>SRT Tidy</h1><small>离线字幕整理　/　Works offline</small></header>
+<p>导入 UTF-8 字幕或粘贴原文。调整时间、检查重叠，再下载新文件。</p>
+<header><input type="file" id="file" accept=".srt"><button id="demo">载入示例 · Demo</button></header>
+<nav>
+<label>偏移 ms <input type="number" id="offset" min="-86400000" max="86400000" value="0" style="width:105px"></label>
+<label>重叠 <select id="mode"><option value="keep">保留 Keep</option><option value="trim">缩短前句 Trim</option><option value="stack">按时间叠放 Stack</option></select></label>
+<label><input type="checkbox" id="dedup"> 去除完全重复项</label>
+<select id="format" aria-label="Format"><option value="srt">SRT</option><option value="vtt">WebVTT</option></select></nav>
+<main><label>原文 · Source<textarea spellcheck="false" id="source"></textarea></label>
+<label>预览 · Preview<textarea readonly id="output"></textarea></label></main>
+<footer><span id="stats" role="status"></span><button id="save" disabled>下载 · Download</button></footer>
+<p>缩短前句会舍弃前句重叠后的剩余时间。叠放适合同时说话的场景，可能产生很短的片段。偏移为负时，跨越零点的开始时间会截为零。</p>
+<script src="tidy.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let nameBase='captions', revision=0;
+function fail(msg) {
+  $('save').disabled=true;
+  $('stats').textContent=msg;
+  $('output').value='';
+}
+function refresh() {
+  try {
+    const r=Tidy.clean($('source').value,{offset:$('offset').valueAsNumber,mode:$('mode').value,
+      dedup:$('dedup').checked,format:$('format').value});
+    $('output').value=r.text;
+    $('stats').textContent=r.input+' → '+r.output+' 条　原重叠 '+r.overlaps+'　去重 '+r.duplicates+'　截至零点 '+r.clipped;
+    $('save').disabled=false;
+  } catch(e) {fail(e.message);}
+}
+$('demo').onclick=()=>{
+  revision++;
+  nameBase='demo'; $('file').value='';
+  $('source').value='3\n00:00:01,500 --> 00:00:03,000\n你好，世界。\n\n1\n00:00:00,200 --> 00:00:02,000\nHello, world.\n';
+  $('offset').value=0;$('mode').value='keep';$('dedup').checked=false;$('format').value='srt';
+  refresh();
+};
+$('source').oninput=()=>{revision++;refresh()};
+document.querySelector('nav').oninput=refresh;
+$('file').onchange=async e=>{
+  const file=e.target.files[0];
+  if(!file)return;
+  const rev=++revision;
+  $('source').value='';fail('Reading…');
+  try {
+    if(file.size>5000000)throw Error('5 MB max');
+    const raw=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+    if(rev!==revision)return;
+    nameBase=file.name.replace(/\.srt$/i,'');
+    $('source').value=raw;refresh();
+  } catch(e) {if(rev===revision)fail(e.message);}
+};
+$('save').onclick=()=>{
+  const link=document.createElement('a');
+  link.download=nameBase+'.tidy.'+$('format').value;
+  link.href=URL.createObjectURL(new Blob([$('output').value],{type:'text/plain;charset=utf-8'}));
+  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000);
+};
+$('demo').click();
+</script></html>
